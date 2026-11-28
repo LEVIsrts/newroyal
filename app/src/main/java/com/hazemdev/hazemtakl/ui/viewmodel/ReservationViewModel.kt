@@ -75,26 +75,35 @@ data class ReservationDashboardUiState(
             val status = schedulerState.accommodationStatus
             val activeResidenceId = schedulerState.residenceId
             val activeWilaya = schedulerState.wilayaCode
+            val allowedIds = schedulerState.allowedDepotIds
             return availableLocations
                 .filter { loc ->
                     val wilayaOk = activeWilaya.isNullOrBlank() || loc.wilayaCode == activeWilaya
+                    val allowedOk = allowedIds.isEmpty() || loc.depotId in allowedIds
                     val eligibilityOk = when (status) {
                         AccommodationStatus.NON_RESIDENT -> !loc.isResidence
                         AccommodationStatus.UNSPECIFIED -> !loc.isResidence
                         AccommodationStatus.RESIDENT ->
-                            activeResidenceId == null || loc.residenceId == null || loc.residenceId == activeResidenceId || loc.isApproved
+                            !loc.isResidence ||
+                                activeResidenceId == null ||
+                                loc.residenceId == null ||
+                                loc.residenceId == activeResidenceId ||
+                                loc.isApproved ||
+                                (allowedIds.isNotEmpty() && loc.depotId in allowedIds)
                     }
-                    loc.isValid && wilayaOk && eligibilityOk
+                    loc.isValid && loc.bookingEligibility && wilayaOk && allowedOk && eligibilityOk
                 }
                 .map { loc ->
                     val approvedForStudent = status == AccommodationStatus.RESIDENT &&
-                        (loc.isApproved || (activeResidenceId != null && loc.residenceId == activeResidenceId))
+                        loc.isResidence &&
+                        (loc.isApproved || loc.eligibleForAccommodation == true ||
+                            (activeResidenceId != null && loc.residenceId == activeResidenceId))
                     loc.copy(isApproved = approvedForStudent)
                 }
                 .sortedWith(
                     compareByDescending<BookingLocation> { it.isApproved }
                         .thenByDescending { !it.isResidence }
-                        .thenBy { it.id }
+                        .thenBy { it.depotId }
                 )
         }
 }
@@ -297,6 +306,35 @@ class ReservationViewModel(
             try {
                 repository.syncReservationsFromServer()
                 transientState.value = transientState.value.copy(isBusy = false, errorMessage = null)
+            } catch (e: AppException) {
+                transientState.value = transientState.value.copy(
+                    isBusy = false,
+                    errorMessage = e.localizedMessage(langCode)
+                )
+            } catch (e: Exception) {
+                transientState.value = transientState.value.copy(
+                    isBusy = false,
+                    errorMessage = e.localizedMessage ?: e.toString()
+                )
+            }
+        }
+    }
+
+    fun cancelReservation(reservationId: Int, langCode: String) {
+        if (transientState.value.isBusy || transientState.value.isSubmittingBooking) return
+        viewModelScope.launch {
+            transientState.value = transientState.value.copy(
+                isBusy = true,
+                errorMessage = null,
+                bookingSuccessMessage = null
+            )
+            try {
+                val res = repository.cancelReservation(reservationId)
+                transientState.value = transientState.value.copy(
+                    isBusy = false,
+                    bookingSuccessMessage = if (res.accepted) res.message else null,
+                    errorMessage = if (!res.accepted) res.message else null
+                )
             } catch (e: AppException) {
                 transientState.value = transientState.value.copy(
                     isBusy = false,

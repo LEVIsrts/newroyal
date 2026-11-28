@@ -153,8 +153,9 @@ fun RoyalLocationDropdown(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = selectedLocation?.name
-                                ?: stringResource(R.string.restaurant_dropdown_placeholder),
+                            text = selectedLocation?.displayName(
+                                java.util.Locale.getDefault().language
+                            ) ?: stringResource(R.string.restaurant_dropdown_placeholder),
                             color = if (selectedLocation != null) {
                                 HazemRoyalColors.PureWhite
                             } else {
@@ -187,6 +188,18 @@ fun RoyalLocationDropdown(
                                     fontFamily = CairoFontFamily,
                                     fontSize = 11.sp
                                 )
+                                val selectedResId = selectedLocation.residenceId
+                                if (selectedLocation.isResidence &&
+                                    selectedResId != null &&
+                                    selectedResId != selectedLocation.depotId
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.residence_id_badge, selectedResId),
+                                        color = HazemRoyalColors.MetallicGold,
+                                        fontFamily = CairoFontFamily,
+                                        fontSize = 11.sp
+                                    )
+                                }
                             }
                         }
                     }
@@ -277,7 +290,9 @@ fun RoyalLocationDropdown(
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = loc.name,
+                                            text = loc.displayName(
+                                                java.util.Locale.getDefault().language
+                                            ),
                                             color = HazemRoyalColors.PureWhite,
                                             fontFamily = CairoFontFamily,
                                             fontWeight = if (isItemSelected || loc.isApproved) {
@@ -318,6 +333,15 @@ fun RoyalLocationDropdown(
                                                 fontFamily = CairoFontFamily,
                                                 fontSize = 11.sp
                                             )
+                                            val itemResId = loc.residenceId
+                                            if (loc.isResidence && itemResId != null && itemResId != loc.depotId) {
+                                                Text(
+                                                    text = stringResource(R.string.residence_id_badge, itemResId),
+                                                    color = HazemRoyalColors.MetallicGold,
+                                                    fontFamily = CairoFontFamily,
+                                                    fontSize = 11.sp
+                                                )
+                                            }
                                         }
                                     }
                                     if (isItemSelected) {

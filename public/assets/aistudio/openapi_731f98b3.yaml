@@ -1,0 +1,385 @@
+openapi: 3.0.3
+info:
+  title: HAZEM ROYAL API
+  version: '1.0'
+  description: API used by the Flutter client and the upcoming native Kotlin implementation. Existing endpoints are marked with `x-existing: true`; new endpoints are marked with `x-proposed: true`.
+servers:
+  - url: https://progres.mesrs.dz/api
+    description: PROGRES server
+  - url: https://gs-api.onou.dz/api
+    description: ONOU server
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    HmacSignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+  schemas:
+    AuthSession:
+      type: object
+      properties:
+        matricule:
+          type: string
+        uuid:
+          type: string
+        progresToken:
+          type: string
+        onouToken:
+          type: string
+        expirationIso:
+          type: string
+          format: date-time
+        establishmentId:
+          type: string
+      required:
+        - matricule
+        - uuid
+        - progresToken
+        - onouToken
+    StudentProfile:
+      type: object
+      properties:
+        uuid:
+          type: string
+        nameAr:
+          type: string
+        nameFr:
+          type: string
+        matricule:
+          type: string
+        wilaya:
+          type: string
+        etablissementId:
+          type: string
+        eligibleForAccommodation:
+          type: boolean
+        allowedDepotIds:
+          type: array
+          items:
+            type: integer
+      required:
+        - uuid
+        - nameAr
+        - nameFr
+        - matricule
+    MealReservation:
+      type: object
+      properties:
+        id:
+          type: integer
+        date:
+          type: string
+          format: date
+        mealType:
+          type: string
+          enum: [BREAKFAST, LUNCH, DINNER]
+        depotId:
+          type: integer
+        status:
+          type: string
+          enum: [PENDING, CONFIRMED, CANCELLED]
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - date
+        - mealType
+        - depotId
+        - status
+    Location:
+      type: object
+      properties:
+        id:
+          type: integer
+        nameAr:
+          type: string
+        nameFr:
+          type: string
+        wilaya:
+          type: string
+        type:
+          type: string
+          enum: [RESIDENCE, RESTAURANT]
+        eligibleForAccommodation:
+          type: boolean
+        bookingEligibility:
+          type: boolean
+      required:
+        - id
+        - nameAr
+        - nameFr
+        - wilaya
+        - type
+    ErrorResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+        message:
+          type: string
+      required:
+        - code
+        - message
+security:
+  - BearerAuth: []
+paths:
+  /authentication/v1/:
+    post:
+      summary: PROGRES login
+      operationId: loginProgres
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+              required: [username, password]
+      responses:
+        '200':
+          description: Successful login
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSession'
+        default:
+          description: Error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-existing: true
+  /loginpwebetu:
+    post:
+      summary: Exchange PROGRES token for ONOU token
+      operationId: exchangeOnou
+      tags: [Auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                uuid:
+                  type: string
+                token:
+                  type: string
+                wilaya:
+                  type: string
+                residence:
+                  type: integer
+              required: [uuid, token, wilaya, residence]
+      responses:
+        '200':
+          description: ONOU token returned
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                required: [token]
+        default:
+          description: Error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-existing: true
+  /infos/bac/{uuid}/individu:
+    get:
+      summary: Get student profile
+      operationId: getStudentProfile
+      tags: [Student]
+      parameters:
+        - name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Student profile data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudentProfile'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+      x-existing: true
+  /infos/bac/{uuid}/dias:
+    get:
+      summary: Get DIAS data for a student
+      operationId: getStudentDias
+      tags: [Student]
+      parameters:
+        - name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: DIAS data (implementation‑specific)
+          content:
+            application/json:
+              schema:
+                type: object
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+      x-existing: true
+  /meal-reservations/student:
+    get:
+      summary: List existing reservations for the current student
+      operationId: listReservations
+      tags: [Reservation]
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Array of reservations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MealReservation'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+      x-existing: true
+  /reservemeal:
+    post:
+      summary: Create a new meal reservation
+      operationId: createReservation
+      tags: [Reservation]
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                uuid:
+                  type: string
+                dateReserve:
+                  type: string
+                  format: date
+                mealType:
+                  type: string
+                  enum: [BREAKFAST, LUNCH, DINNER]
+                wilaya:
+                  type: string
+                depotId:
+                  type: integer
+              required: [uuid, dateReserve, mealType, wilaya, depotId]
+      responses:
+        '200':
+          description: Reservation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accepted:
+                    type: boolean
+                  message:
+                    type: string
+                required: [accepted, message]
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+      x-existing: true
+  /locations:
+    get:
+      summary: Retrieve full list of university residences and restaurants
+      operationId: getLocations
+      tags: [Location]
+      security: []
+      responses:
+        '200':
+          description: Array of locations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Location'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+      x-proposed: true
+  /students/{uuid}/eligible-locations:
+    get:
+      summary: Get locations the student is eligible to book
+      operationId: getEligibleLocations
+      tags: [Location]
+      parameters:
+        - name: uuid
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Filtered location list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Location'
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+      x-proposed: true
+  /meal-reservations/{reservationId}:
+    delete:
+      summary: Cancel an existing reservation
+      operationId: cancelReservation
+      tags: [Reservation]
+      parameters:
+        - name: reservationId
+          in: path
+          required: true
+          schema:
+            type: integer
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Cancellation confirmation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  canceled:
+                    type: boolean
+                  message:
+                    type: string
+                required: [canceled, message]
+        default:
+          $ref: '#/components/responses/ErrorResponse'
+      x-proposed: true
+components:
+  responses:
+    ErrorResponse:
+      description: Standard error payload
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

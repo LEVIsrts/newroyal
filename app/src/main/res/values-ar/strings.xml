@@ -97,4 +97,8 @@
     <string name="reservation_confirmed_success">تم تأكيد الحجز بنجاح لدى منصة ONOU</string>
     <string name="reservation_already_confirmed_msg">هذه الوجبة محجوزة ومؤكدة مسبقاً لهذا التاريخ</string>
     <string name="select_meal_validation_error">يرجى اختيار مكان الحجز والتاريخ والوجبة أولاً</string>
+    <string name="cancel_reservation_cd">إلغاء الحجز</string>
+    <string name="cancel_reservation_confirm_title">إلغاء الحجز</string>
+    <string name="cancel_reservation_confirm_body">هل أنت متأكد من إلغاء هذا الحجز لدى منصة ONOU؟</string>
+    <string name="residence_id_badge">إقامة #%1$d</string>
 </resources>

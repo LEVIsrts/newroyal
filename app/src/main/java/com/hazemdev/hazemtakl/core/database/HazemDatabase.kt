@@ -21,7 +21,7 @@ import kotlinx.coroutines.flow.map
         ActivityLogEntity::class,
         BookingLocationEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class HazemDatabase : RoomDatabase() {
@@ -101,6 +101,15 @@ abstract class HazemDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE booking_locations ADD COLUMN name_fr TEXT")
+                db.execSQL("ALTER TABLE booking_locations ADD COLUMN eligible_for_accommodation INTEGER")
+                db.execSQL("ALTER TABLE booking_locations ADD COLUMN booking_eligibility INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE scheduler_state ADD COLUMN allowed_depot_ids TEXT")
+            }
+        }
+
         fun getInstance(context: Context): HazemDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: buildDatabase(context.applicationContext).also { INSTANCE = it }
@@ -113,7 +122,7 @@ abstract class HazemDatabase : RoomDatabase() {
                 HazemDatabase::class.java,
                 "hazemtakl.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
@@ -180,7 +189,8 @@ class LocalDatabaseGateway(private val db: HazemDatabase) {
         residenceId: Int? = null,
         clearResidenceId: Boolean = false,
         residenceName: String? = null,
-        clearResidenceName: Boolean = false
+        clearResidenceName: Boolean = false,
+        allowedDepotIds: List<Int>? = null
     ) {
         val existing = schedulerStateDao.getState() ?: SchedulerStateEntity()
         val updated = existing.copy(
@@ -197,7 +207,10 @@ class LocalDatabaseGateway(private val db: HazemDatabase) {
             excludeSaturday = excludeSaturday?.let { if (it) 1 else 0 } ?: existing.excludeSaturday,
             accommodationStatus = accommodationStatus?.key ?: existing.accommodationStatus,
             residenceId = if (clearResidenceId) null else (residenceId ?: existing.residenceId),
-            residenceName = if (clearResidenceName) null else (residenceName ?: existing.residenceName)
+            residenceName = if (clearResidenceName) null else (residenceName ?: existing.residenceName),
+            allowedDepotIdsRaw = allowedDepotIds?.let { list ->
+                list.filter { it > 0 }.distinct().joinToString(",")
+            } ?: existing.allowedDepotIdsRaw
         )
         schedulerStateDao.upsertState(updated)
     }

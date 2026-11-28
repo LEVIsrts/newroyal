@@ -37,6 +37,11 @@ class ReservationRepository(
         mealType: com.hazemdev.hazemtakl.data.model.MealType
     ): ReservationCheckResult = progresService.reserveSingleMeal(dateReserve, mealType)
 
+    suspend fun cancelReservation(
+        reservationId: Int
+    ): com.hazemdev.hazemtakl.data.remote.MealBookingAttemptResult =
+        progresService.cancelReservation(reservationId)
+
     suspend fun getCachedReservations(): List<MealReservation> = database.getReservations()
 
     suspend fun syncReservationsFromServer(): List<MealReservation> {
@@ -50,13 +55,19 @@ class ReservationRepository(
     suspend fun refreshBookingLocations() = progresService.refreshBookingLocations()
 
     suspend fun selectBookingLocation(location: BookingLocation) {
-        if (!location.isValid) {
+        if (!location.isValid || !location.bookingEligibility) {
             throw com.hazemdev.hazemtakl.core.errors.AppException.ValidationException(
-                messageAr = "موقع الحجز المحدد غير صالح. يرجى اختيار موقع آخر.",
-                messageEn = "Selected booking location is invalid. Please choose another location."
+                messageAr = "موقع الحجز المحدد غير صالح أو غير متاح للحجز.",
+                messageEn = "Selected booking location is invalid or not eligible for booking."
             )
         }
         val currentState = database.getSchedulerState()
+        if (currentState.allowedDepotIds.isNotEmpty() && location.depotId !in currentState.allowedDepotIds) {
+            throw com.hazemdev.hazemtakl.core.errors.AppException.ValidationException(
+                messageAr = "هذا الموقع غير مدرج ضمن قائمة المواقع المسموح بها لحسابك.",
+                messageEn = "This location is not in your account's allowed booking locations."
+            )
+        }
         if (currentState.accommodationStatus != AccommodationStatus.RESIDENT && location.isResidence) {
             throw com.hazemdev.hazemtakl.core.errors.AppException.ValidationException(
                 messageAr = "هذا الموقع مخصص للطلبة المقيمين بالإقامة الجامعية فقط.",
@@ -68,8 +79,16 @@ class ReservationRepository(
             wilayaCode = location.wilayaCode,
             depotId = location.depotId,
             depotName = location.name,
-            residenceId = if (location.isResidence && location.isApproved) location.residenceId else null,
-            residenceName = if (location.isResidence && location.isApproved) location.name else null
+            residenceId = if (location.isResidence && (location.isApproved || currentState.residenceId == null)) {
+                location.residenceId
+            } else {
+                null
+            },
+            residenceName = if (location.isResidence && (location.isApproved || currentState.residenceName.isNullOrBlank())) {
+                location.name
+            } else {
+                null
+            }
         )
     }
 

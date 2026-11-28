@@ -97,4 +97,8 @@
     <string name="reservation_confirmed_success">Reservation confirmed successfully with ONOU</string>
     <string name="reservation_already_confirmed_msg">This meal is already confirmed for the selected date</string>
     <string name="select_meal_validation_error">Please select a valid booking location, date, and meal first</string>
+    <string name="cancel_reservation_cd">Cancel reservation</string>
+    <string name="cancel_reservation_confirm_title">Cancel Reservation</string>
+    <string name="cancel_reservation_confirm_body">Are you sure you want to cancel this meal reservation on the ONOU platform?</string>
+    <string name="residence_id_badge">Residence #%1$d</string>
 </resources>

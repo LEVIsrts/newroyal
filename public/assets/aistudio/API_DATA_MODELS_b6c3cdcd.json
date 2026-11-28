@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "AuthSession": {
+      "type": "object",
+      "required": ["matricule", "uuid", "progresToken", "onouToken"],
+      "properties": {
+        "matricule": {"type": "string"},
+        "uuid": {"type": "string"},
+        "progresToken": {"type": "string"},
+        "onouToken": {"type": "string"},
+        "expirationIso": {"type": ["string", "null"], "format": "date-time"},
+        "establishmentId": {"type": ["string", "null"]}
+      }
+    },
+    "StudentProfile": {
+      "type": "object",
+      "required": ["uuid", "nameAr", "nameFr", "matricule"],
+      "properties": {
+        "uuid": {"type": "string"},
+        "nameAr": {"type": "string"},
+        "nameFr": {"type": "string"},
+        "matricule": {"type": "string"},
+        "wilaya": {"type": "string"},
+        "etablissementId": {"type": ["string", "null"]},
+        "eligibleForAccommodation": {"type": "boolean"},
+        "allowedDepotIds": {"type": "array", "items": {"type": "integer"}}
+      }
+    },
+    "MealReservation": {
+      "type": "object",
+      "required": ["id", "date", "mealType", "depotId", "status"],
+      "properties": {
+        "id": {"type": "integer"},
+        "date": {"type": "string", "format": "date"},
+        "mealType": {"type": "string", "enum": ["BREAKFAST", "LUNCH", "DINNER"]},
+        "depotId": {"type": "integer"},
+        "status": {"type": "string", "enum": ["PENDING", "CONFIRMED", "CANCELLED"]},
+        "createdAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "Location": {
+      "type": "object",
+      "required": ["id", "nameAr", "nameFr", "wilaya", "type"],
+      "properties": {
+        "id": {"type": "integer"},
+        "nameAr": {"type": "string"},
+        "nameFr": {"type": "string"},
+        "wilaya": {"type": "string"},
+        "type": {"type": "string", "enum": ["RESIDENCE", "RESTAURANT"]},
+        "eligibleForAccommodation": {"type": "boolean"},
+        "bookingEligibility": {"type": "boolean"}
+      }
+    }
+  }
+}

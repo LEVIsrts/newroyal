@@ -22,14 +22,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hazemdev.hazemtakl.R
+import com.hazemdev.hazemtakl.data.model.MealReservation
 import com.hazemdev.hazemtakl.ui.components.RoyalLayeredCard
 import com.hazemdev.hazemtakl.ui.components.RoyalStatePanel
 import com.hazemdev.hazemtakl.ui.components.RoyalTopAppBar
@@ -53,8 +63,63 @@ import com.hazemdev.hazemtakl.ui.viewmodel.ReservationDashboardUiState
 fun ReservationDetailScreen(
     uiState: ReservationDashboardUiState,
     onRefreshFromServer: () -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onCancelReservation: (Int) -> Unit = {}
 ) {
+    var pendingCancelItem by remember { mutableStateOf<MealReservation?>(null) }
+
+    pendingCancelItem?.let { target ->
+        val serverId = target.serverId
+        AlertDialog(
+            onDismissRequest = { pendingCancelItem = null },
+            containerColor = HazemRoyalColors.SecondaryBg,
+            title = {
+                Text(
+                    text = stringResource(R.string.cancel_reservation_confirm_title),
+                    color = HazemRoyalColors.BrightGold,
+                    fontFamily = CairoFontFamily,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Text(
+                    text = "${stringResource(R.string.cancel_reservation_confirm_body)}\n${target.dateReserve} — ${target.mealNameAr}",
+                    color = HazemRoyalColors.PureWhite,
+                    fontFamily = CairoFontFamily
+                )
+            },
+            confirmButton = {
+                FilledTonalButton(
+                    onClick = {
+                        pendingCancelItem = null
+                        if (serverId != null && serverId > 0) {
+                            onCancelReservation(serverId)
+                        }
+                    },
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = HazemRoyalColors.PrimaryRed,
+                        contentColor = HazemRoyalColors.PureWhite
+                    ),
+                    modifier = Modifier.testTag("confirm_cancel_reservation_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.confirm),
+                        fontFamily = CairoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCancelItem = null }) {
+                    Text(
+                        text = stringResource(R.string.cancel),
+                        color = HazemRoyalColors.SecondaryText,
+                        fontFamily = CairoFontFamily
+                    )
+                }
+            }
+        )
+    }
     Scaffold(
         containerColor = HazemRoyalColors.DarkBg,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -201,6 +266,23 @@ fun ReservationDetailScreen(
                                         contentDescription = null,
                                         tint = HazemRoyalColors.BrightGold
                                     )
+                                    val sid = item.serverId
+                                    if (sid != null && sid > 0) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        IconButton(
+                                            onClick = { pendingCancelItem = item },
+                                            enabled = !uiState.isBusy,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("cancel_reservation_button_$sid")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(R.string.cancel_reservation_cd),
+                                                tint = HazemRoyalColors.PrimaryRed
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

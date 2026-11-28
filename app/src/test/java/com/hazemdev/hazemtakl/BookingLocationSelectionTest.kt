@@ -164,6 +164,11 @@ private class TestLocationProgresDataSource : ProgresDataSource {
         return MealBookingAttemptResult(accepted = true, message = "تم الحجز بنجاح")
     }
 
+    override suspend fun cancelMealReservation(
+        onouToken: String,
+        reservationId: Int
+    ): MealBookingAttemptResult = MealBookingAttemptResult(accepted = true, message = "تم الإلغاء")
+
     override suspend fun fetchAvailableBookingLocations(
         progresToken: String,
         onouToken: String?,

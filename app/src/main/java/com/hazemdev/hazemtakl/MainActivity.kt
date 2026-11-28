@@ -155,6 +155,9 @@ class MainActivity : AppCompatActivity() {
                                     onSelectDate = { date -> reservationViewModel.selectDate(date) },
                                     onSelectMeal = { meal -> reservationViewModel.selectMeal(meal) },
                                     onSyncFromServer = { reservationViewModel.syncFromServer(langCode) },
+                                    onCancelReservation = { reservationId ->
+                                        reservationViewModel.cancelReservation(reservationId, langCode)
+                                    },
                                     onRefreshLocations = { reservationViewModel.refreshBookingLocations(langCode) },
                                     onToggleAutoReserve = { enabled ->
                                         reservationViewModel.toggleAutoReserve(enabled)
@@ -280,6 +283,7 @@ private fun AuthenticatedNavHost(
     onSelectDate: (String) -> Unit,
     onSelectMeal: (MealType) -> Unit,
     onSyncFromServer: () -> Unit,
+    onCancelReservation: (Int) -> Unit,
     onRefreshLocations: () -> Unit,
     onToggleAutoReserve: (Boolean) -> Unit,
     onSelectLocation: (BookingLocation, onConfirmed: (() -> Unit)?) -> Unit,
@@ -393,7 +397,8 @@ private fun AuthenticatedNavHost(
             ReservationDetailScreen(
                 uiState = reservationState,
                 onRefreshFromServer = onSyncFromServer,
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onCancelReservation = onCancelReservation
             )
         }
 

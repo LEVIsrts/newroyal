@@ -57,14 +57,20 @@ data class BookingLocation(
     val id: Long = 0,
     val depotId: Int,
     val name: String,
+    val nameFr: String? = null,
     val wilayaCode: String,
     val isResidence: Boolean = false,
     val residenceId: Int? = null,
     val isApproved: Boolean = false,
+    val eligibleForAccommodation: Boolean? = null,
+    val bookingEligibility: Boolean = true,
     val source: String = "manual"
 ) {
     val isValid: Boolean
-        get() = depotId > 0 && wilayaCode.isNotBlank() && name.isNotBlank()
+        get() = depotId > 0 && wilayaCode.isNotBlank() && (name.isNotBlank() || !nameFr.isNullOrBlank())
+
+    fun displayName(langCode: String): String =
+        if (langCode == "en" && !nameFr.isNullOrBlank()) nameFr else name.ifBlank { nameFr.orEmpty() }
 }
 
 data class BookingLocationsFetchResult(
@@ -121,9 +127,13 @@ data class StudentProfile(
     val uuid: String,
     val matricule: String,
     val fullName: String,
+    val nameFr: String? = null,
+    val wilaya: String? = null,
     val establishmentId: String? = null,
     val establishmentName: String? = null,
-    val academicYear: String? = null
+    val academicYear: String? = null,
+    val eligibleForAccommodation: Boolean? = null,
+    val allowedDepotIds: List<Int> = emptyList()
 )
 
 data class ActivityLog(
@@ -185,7 +195,8 @@ data class SchedulerStateModel(
     val excludeSaturday: Boolean = false,
     val accommodationStatus: AccommodationStatus = AccommodationStatus.UNSPECIFIED,
     val residenceId: Int? = null,
-    val residenceName: String? = null
+    val residenceName: String? = null,
+    val allowedDepotIds: List<Int> = emptyList()
 ) {
     val hasValidBookingLocation: Boolean
         get() = !wilayaCode.isNullOrBlank() && (depotId != null && depotId > 0)

@@ -74,7 +74,8 @@ data class SchedulerStateEntity(
     @ColumnInfo(name = "exclude_saturday") val excludeSaturday: Int = 0,
     @ColumnInfo(name = "accommodation_status") val accommodationStatus: String = AccommodationStatus.UNSPECIFIED.key,
     @ColumnInfo(name = "residence_id") val residenceId: Int? = null,
-    @ColumnInfo(name = "residence_name") val residenceName: String? = null
+    @ColumnInfo(name = "residence_name") val residenceName: String? = null,
+    @ColumnInfo(name = "allowed_depot_ids") val allowedDepotIdsRaw: String? = null
 ) {
     fun toDomain(): SchedulerStateModel = SchedulerStateModel(
         lastReservedDate = lastReservedDate,
@@ -90,7 +91,12 @@ data class SchedulerStateEntity(
         excludeSaturday = excludeSaturday == 1,
         accommodationStatus = AccommodationStatus.fromKey(accommodationStatus),
         residenceId = residenceId,
-        residenceName = residenceName
+        residenceName = residenceName,
+        allowedDepotIds = allowedDepotIdsRaw
+            ?.split(',')
+            ?.mapNotNull { it.trim().toIntOrNull()?.takeIf { id -> id > 0 } }
+            ?.distinct()
+            ?: emptyList()
     )
 }
 
@@ -102,20 +108,26 @@ data class BookingLocationEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(name = "depot_id") val depotId: Int,
     @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "name_fr") val nameFr: String? = null,
     @ColumnInfo(name = "wilaya_code") val wilayaCode: String,
     @ColumnInfo(name = "is_residence") val isResidence: Int = 0,
     @ColumnInfo(name = "residence_id") val residenceId: Int? = null,
     @ColumnInfo(name = "is_approved") val isApproved: Int = 0,
+    @ColumnInfo(name = "eligible_for_accommodation") val eligibleForAccommodation: Int? = null,
+    @ColumnInfo(name = "booking_eligibility") val bookingEligibility: Int = 1,
     @ColumnInfo(name = "source") val source: String = "manual"
 ) {
     fun toDomain(): BookingLocation = BookingLocation(
         id = id,
         depotId = depotId,
         name = name,
+        nameFr = nameFr,
         wilayaCode = wilayaCode,
         isResidence = isResidence == 1,
         residenceId = residenceId,
         isApproved = isApproved == 1,
+        eligibleForAccommodation = eligibleForAccommodation?.let { it == 1 },
+        bookingEligibility = bookingEligibility == 1,
         source = source
     )
 
@@ -123,10 +135,13 @@ data class BookingLocationEntity(
         fun fromDomain(loc: BookingLocation): BookingLocationEntity = BookingLocationEntity(
             depotId = loc.depotId,
             name = loc.name,
+            nameFr = loc.nameFr,
             wilayaCode = loc.wilayaCode,
             isResidence = if (loc.isResidence) 1 else 0,
             residenceId = loc.residenceId,
             isApproved = if (loc.isApproved) 1 else 0,
+            eligibleForAccommodation = loc.eligibleForAccommodation?.let { if (it) 1 else 0 },
+            bookingEligibility = if (loc.bookingEligibility) 1 else 0,
             source = loc.source
         )
     }

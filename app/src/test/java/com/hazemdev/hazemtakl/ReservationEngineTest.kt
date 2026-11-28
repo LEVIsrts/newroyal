@@ -151,6 +151,11 @@ private class FakeProgresDataSource : ProgresDataSource {
         return MealBookingAttemptResult(accepted = true, message = "تم الحجز بنجاح")
     }
 
+    override suspend fun cancelMealReservation(
+        onouToken: String,
+        reservationId: Int
+    ): MealBookingAttemptResult = MealBookingAttemptResult(accepted = true, message = "تم الإلغاء")
+
     var throwOnFetchLocations: Boolean = false
 
     override suspend fun fetchAvailableBookingLocations(

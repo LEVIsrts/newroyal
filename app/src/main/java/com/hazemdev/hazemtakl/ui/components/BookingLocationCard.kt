@@ -232,7 +232,9 @@ fun BookingLocationCard(
                                 )
                             }
                             Text(
-                                text = location.name,
+                                text = location.displayName(
+                                    java.util.Locale.getDefault().language
+                                ),
                                 color = HazemRoyalColors.PureWhite,
                                 fontFamily = CairoFontFamily,
                                 fontWeight = if (location.isApproved || isSelected) {
@@ -299,6 +301,17 @@ fun BookingLocationCard(
                                 fontSize = 11.5.sp,
                                 maxLines = 1
                             )
+
+                            val resId = location.residenceId
+                            if (location.isResidence && resId != null && resId != location.depotId) {
+                                Text(
+                                    text = stringResource(R.string.residence_id_badge, resId),
+                                    color = HazemRoyalColors.MetallicGold,
+                                    fontFamily = CairoFontFamily,
+                                    fontSize = 11.sp,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 

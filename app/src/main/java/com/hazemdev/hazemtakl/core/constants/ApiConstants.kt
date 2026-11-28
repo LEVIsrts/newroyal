@@ -12,10 +12,15 @@ object ApiConstants {
     const val STUDENT_INDIVIDU_ENDPOINT = "/infos/bac/{uuid}/individu"
     const val STUDENT_DIAS_ENDPOINT = "/infos/bac/{uuid}/dias"
 
-    // Verified ONOU Dining endpoints
+    // Verified ONOU Dining endpoints (unchanged contract)
     const val ONOU_LOGIN_ENDPOINT = "/loginpwebetu"
     const val ONOU_RESERVATIONS_ENDPOINT = "/meal-reservations/student"
     const val ONOU_RESERVE_MEAL_ENDPOINT = "/reservemeal"
+
+    // Extended ONOU Dining endpoints (per HAZEM ROYAL OpenAPI specification)
+    const val ONOU_LOCATIONS_ENDPOINT = "/locations"
+    const val ONOU_ELIGIBLE_LOCATIONS_ENDPOINT = "/students/{uuid}/eligible-locations"
+    const val ONOU_CANCEL_RESERVATION_ENDPOINT = "/meal-reservations/{reservationId}"
 
     // Required User-Agent headers
     const val PROGRES_USER_AGENT =

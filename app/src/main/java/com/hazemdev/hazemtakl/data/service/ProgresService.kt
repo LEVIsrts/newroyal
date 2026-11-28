@@ -30,12 +30,36 @@ class ProgresService(
         }
     }
 
+    private suspend fun upsertPreservingAuthoritativeMetadata(locations: List<BookingLocation>) {
+        if (locations.isEmpty()) return
+        val existingByKey = database.getBookingLocations().associateBy { it.depotId to it.wilayaCode }
+        val merged = locations.map { next ->
+            val existing = existingByKey[next.depotId to next.wilayaCode]
+            if (existing == null) {
+                next
+            } else {
+                val existingFallbackName = existing.name.isBlank() || existing.name.startsWith("#")
+                val nextRealName = next.name.isNotBlank() && !next.name.startsWith("#")
+                next.copy(
+                    name = if (!existingFallbackName && !nextRealName) existing.name else next.name,
+                    nameFr = next.nameFr ?: existing.nameFr,
+                    isResidence = next.isResidence || existing.isResidence,
+                    residenceId = next.residenceId ?: existing.residenceId,
+                    isApproved = next.isApproved || existing.isApproved,
+                    eligibleForAccommodation = next.eligibleForAccommodation ?: existing.eligibleForAccommodation,
+                    bookingEligibility = next.bookingEligibility
+                )
+            }
+        }
+        database.upsertBookingLocations(merged)
+    }
+
     private suspend fun persistSessionMetadata(
         session: AuthSession,
         previousState: SchedulerStateModel
     ) {
         if (session.discoveredLocations.isNotEmpty()) {
-            database.upsertBookingLocations(session.discoveredLocations)
+            upsertPreservingAuthoritativeMetadata(session.discoveredLocations)
         }
 
         val effectiveStatus = when {
@@ -48,17 +72,26 @@ class ProgresService(
                 when (effectiveStatus) {
                     AccommodationStatus.NON_RESIDENT -> !loc.isResidence
                     AccommodationStatus.RESIDENT ->
-                        previousState.residenceId == null || loc.residenceId == null || loc.residenceId == previousState.residenceId
+                        loc.isApproved || previousState.residenceId == null || loc.residenceId == null || loc.residenceId == previousState.residenceId
                     AccommodationStatus.UNSPECIFIED -> true
                 }
             }
+        } else null
+
+        val enrichedExistingName = if (
+            previousState.depotId != null &&
+            (previousState.depotName.isNullOrBlank() || previousState.depotName.startsWith("#"))
+        ) {
+            session.discoveredLocations
+                .firstOrNull { it.depotId == previousState.depotId && !it.name.startsWith("#") }
+                ?.name
         } else null
 
         database.updateSchedulerState(
             studentMatricule = session.matricule,
             wilayaCode = session.wilayaCode ?: matchingLocation?.wilayaCode,
             depotId = matchingLocation?.depotId,
-            depotName = matchingLocation?.name,
+            depotName = matchingLocation?.name ?: enrichedExistingName,
             accommodationStatus = effectiveStatus,
             residenceId = session.residenceId,
             residenceName = session.residenceName
@@ -94,16 +127,31 @@ class ProgresService(
                 uuid = session.uuid,
                 matricule = session.matricule
             )
+            val profileStatus = when (profile.eligibleForAccommodation) {
+                true -> AccommodationStatus.RESIDENT
+                false -> AccommodationStatus.NON_RESIDENT
+                null -> null
+            }
+            val currentAfterMeta = database.getSchedulerState()
             database.updateSchedulerState(
                 studentName = profile.fullName,
                 studentMatricule = profile.matricule,
-                establishmentName = profile.establishmentName
+                establishmentName = profile.establishmentName,
+                wilayaCode = if (currentAfterMeta.wilayaCode.isNullOrBlank()) profile.wilaya else null,
+                accommodationStatus = if (currentAfterMeta.accommodationStatus == AccommodationStatus.UNSPECIFIED) {
+                    profileStatus
+                } else null,
+                allowedDepotIds = profile.allowedDepotIds.takeIf { it.isNotEmpty() }
             )
         } catch (_: Exception) {
             database.updateSchedulerState(
                 studentName = session.matricule,
                 studentMatricule = session.matricule
             )
+        }
+
+        if (session.discoveredLocations.isEmpty()) {
+            runCatching { refreshBookingLocations() }
         }
 
         database.insertActivityLog(
@@ -208,24 +256,36 @@ class ProgresService(
         state: SchedulerStateModel
     ) {
         val wilaya = state.wilayaCode?.takeIf { it.isNotBlank() } ?: return
+        val existingByKey = database.getBookingLocations().associateBy { it.depotId to it.wilayaCode }
         val discovered = reservations.mapNotNull { item ->
             val dId = item.depotId?.takeIf { it > 0 } ?: return@mapNotNull null
-            val name = item.depotName?.trim()?.takeIf { it.isNotEmpty() } ?: "#$dId"
-            BookingLocation(
-                depotId = dId,
-                name = name,
-                wilayaCode = wilaya,
-                isResidence = state.accommodationStatus == AccommodationStatus.RESIDENT,
-                residenceId = state.residenceId,
-                source = "server_history"
-            )
+            val realName = item.depotName?.trim()?.takeIf { it.isNotEmpty() }
+            val existing = existingByKey[dId to wilaya]
+            if (existing != null) {
+                val existingIsFallback = existing.name.isBlank() || existing.name.startsWith("#")
+                if (existingIsFallback && realName != null) {
+                    existing.copy(name = realName)
+                } else {
+                    null
+                }
+            } else {
+                BookingLocation(
+                    depotId = dId,
+                    name = realName ?: "#$dId",
+                    wilayaCode = wilaya,
+                    isResidence = state.accommodationStatus == AccommodationStatus.RESIDENT,
+                    residenceId = state.residenceId,
+                    isApproved = false,
+                    source = "server_history"
+                )
+            }
         }.distinctBy { it.depotId to it.wilayaCode }
 
         if (discovered.isNotEmpty()) {
             database.upsertBookingLocations(discovered)
         }
 
-        if (state.depotName.isNullOrBlank() && state.depotId != null) {
+        if ((state.depotName.isNullOrBlank() || state.depotName.startsWith("#")) && state.depotId != null) {
             val matchedName = reservations
                 .firstOrNull { it.depotId == state.depotId && !it.depotName.isNullOrBlank() }
                 ?.depotName
@@ -287,11 +347,15 @@ class ProgresService(
         }
 
         if (result.locations.isNotEmpty()) {
-            database.upsertBookingLocations(result.locations)
+            upsertPreservingAuthoritativeMetadata(result.locations)
         }
-        if (result.accommodationStatus != AccommodationStatus.UNSPECIFIED) {
+        val latestState = database.getSchedulerState()
+        val shouldUpdateStatus = result.accommodationStatus != AccommodationStatus.UNSPECIFIED
+        val shouldUpdateWilaya = latestState.wilayaCode.isNullOrBlank() && !result.wilayaCode.isNullOrBlank()
+        if (shouldUpdateStatus || shouldUpdateWilaya) {
             database.updateSchedulerState(
-                accommodationStatus = result.accommodationStatus,
+                wilayaCode = if (shouldUpdateWilaya) result.wilayaCode else null,
+                accommodationStatus = if (shouldUpdateStatus) result.accommodationStatus else null,
                 residenceId = result.residenceId,
                 residenceName = result.residenceName
             )
@@ -645,6 +709,35 @@ class ProgresService(
             verifiedAt = nowIso,
             errorMessage = finalError
         )
+    }
+
+    suspend fun cancelReservation(
+        reservationId: Int
+    ): com.hazemdev.hazemtakl.data.remote.MealBookingAttemptResult {
+        ensureConnected()
+        var token = requireOnouToken()
+        val result = try {
+            dataSource.cancelMealReservation(onouToken = token, reservationId = reservationId)
+        } catch (_: AppException.AuthException) {
+            val renewed = refreshSession()
+            token = renewed.onouToken ?: renewed.progresToken
+            dataSource.cancelMealReservation(onouToken = token, reservationId = reservationId)
+        }
+
+        if (result.accepted) {
+            val refreshed = getExistingReservations()
+            database.replaceServerReservations(refreshed)
+            database.insertActivityLog(
+                ActivityLog(
+                    actionType = "cancel_reservation",
+                    status = "success",
+                    title = "تم إلغاء الحجز #$reservationId",
+                    details = result.message,
+                    createdAt = DateUtilsDz.nowInAlgiersIso()
+                )
+            )
+        }
+        return result
     }
 
     suspend fun logout(clearDatabase: Boolean = false) {
