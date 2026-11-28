@@ -1,0 +1,8 @@
+{
+  "name": "HAZEM ROYAL",
+  "description": "Offline-first Algerian university meal reservation automation app via official PROGRES and ONOU APIs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
