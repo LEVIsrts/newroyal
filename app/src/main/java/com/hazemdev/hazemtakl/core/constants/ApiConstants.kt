@@ -25,10 +25,6 @@ object ApiConstants {
     // ONOU request signing key (observed in Webetu Android client)
     const val ONOU_SIGNING_KEY = "pUzHUW2WX54uCzhO8JC2eQ6g1Ol21upw"
 
-    // Configurable institution defaults (can be updated in Settings)
-    const val DEFAULT_WILAYA = "05"
-    const val DEFAULT_DEPOT_ID = 51
-
     // Timezone
     const val ALGERIA_TIMEZONE = "Africa/Algiers"
 

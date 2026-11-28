@@ -22,10 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.outlined.ConfirmationNumber
-import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,8 +33,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -132,7 +131,7 @@ fun ReservationDetailScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         RoyalStatePanel(
-                            icon = Icons.Outlined.ReceiptLong,
+                            icon = ImageVector.vectorResource(R.drawable.ic_receipt_long),
                             message = stringResource(R.string.no_reservations),
                             accentColor = HazemRoyalColors.MetallicGold
                         )
@@ -168,7 +167,7 @@ fun ReservationDetailScreen(
                                             .padding(8.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.ConfirmationNumber,
+                                            imageVector = ImageVector.vectorResource(R.drawable.ic_confirmation_number),
                                             contentDescription = null,
                                             tint = HazemRoyalColors.BrightGold,
                                             modifier = Modifier.size(20.dp)
@@ -198,7 +197,7 @@ fun ReservationDetailScreen(
                                         }
                                     }
                                     Icon(
-                                        imageVector = Icons.Rounded.Verified,
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_verified),
                                         contentDescription = null,
                                         tint = HazemRoyalColors.BrightGold
                                     )

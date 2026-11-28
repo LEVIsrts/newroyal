@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,8 +32,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
@@ -44,8 +44,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.hazemdev.hazemtakl.data.model.AccommodationStatus
+import com.hazemdev.hazemtakl.data.model.BookingLocation
+import com.hazemdev.hazemtakl.data.model.MealType
 import com.hazemdev.hazemtakl.ui.components.HazemRoyalBrandBanner
 import com.hazemdev.hazemtakl.ui.components.RoyalActionButton
+import com.hazemdev.hazemtakl.ui.screens.BookingLocationScreen
 import com.hazemdev.hazemtakl.ui.screens.DashboardScreen
 import com.hazemdev.hazemtakl.ui.screens.LoginScreen
 import com.hazemdev.hazemtakl.ui.screens.ReservationDetailScreen
@@ -54,11 +59,15 @@ import com.hazemdev.hazemtakl.ui.theme.HazemRoyalColors
 import com.hazemdev.hazemtakl.ui.theme.HazemRoyalTheme
 import com.hazemdev.hazemtakl.ui.viewmodel.AuthSessionState
 import com.hazemdev.hazemtakl.ui.viewmodel.AuthViewModel
+import com.hazemdev.hazemtakl.ui.viewmodel.ReservationDashboardUiState
 import com.hazemdev.hazemtakl.ui.viewmodel.ReservationViewModel
 import kotlinx.serialization.Serializable
 
 @Serializable
 data object DashboardRoute
+
+@Serializable
+data class BookingLocationRoute(val continueToBooking: Boolean = false)
 
 @Serializable
 data object ReservationDetailRoute
@@ -119,7 +128,6 @@ class MainActivity : AppCompatActivity() {
 
                         AuthSessionState.Authenticated -> {
                             BiometricGate(
-                                activity = this@MainActivity,
                                 biometricLockEnabled = bioLockEnabled,
                                 onTriggerBiometric = { title, subtitle, onResult ->
                                     container.biometricHelper.authenticate(
@@ -143,12 +151,28 @@ class MainActivity : AppCompatActivity() {
                                     langCode = langCode,
                                     biometricLockEnabled = bioLockEnabled,
                                     onCheckAndBook = { reservationViewModel.checkAndBook3Days(langCode) },
+                                    onConfirmSingleBooking = { reservationViewModel.confirmSingleReservation(langCode) },
+                                    onSelectDate = { date -> reservationViewModel.selectDate(date) },
+                                    onSelectMeal = { meal -> reservationViewModel.selectMeal(meal) },
                                     onSyncFromServer = { reservationViewModel.syncFromServer(langCode) },
+                                    onRefreshLocations = { reservationViewModel.refreshBookingLocations(langCode) },
                                     onToggleAutoReserve = { enabled ->
                                         reservationViewModel.toggleAutoReserve(enabled)
                                     },
-                                    onUpdateSettings = { wilaya, depot, excludeSat ->
-                                        reservationViewModel.updateSettings(wilaya, depot, excludeSat)
+                                    onSelectLocation = { location, onConfirmed ->
+                                        reservationViewModel.selectLocation(location, langCode, onConfirmed)
+                                    },
+                                    onUpdateSettings = { wilaya, depot, depotName, excludeSat, status, resId, clearRes, resName ->
+                                        reservationViewModel.updateSettings(
+                                            wilayaCode = wilaya,
+                                            depotId = depot,
+                                            depotName = depotName,
+                                            excludeSaturday = excludeSat,
+                                            accommodationStatus = status,
+                                            residenceId = resId,
+                                            clearResidence = clearRes,
+                                            residenceName = resName
+                                        )
                                     },
                                     onSetBiometricLock = { enabled ->
                                         container.preferencesManager.setBiometricLockEnabled(enabled)
@@ -179,7 +203,6 @@ class MainActivity : AppCompatActivity() {
 
 @Composable
 private fun BiometricGate(
-    activity: AppCompatActivity,
     biometricLockEnabled: Boolean,
     onTriggerBiometric: (title: String, subtitle: String, onResult: (Boolean) -> Unit) -> Unit,
     content: @Composable () -> Unit
@@ -235,7 +258,7 @@ private fun BiometricGate(
             Spacer(modifier = Modifier.height(24.dp))
             RoyalActionButton(
                 label = unlockTitle,
-                icon = Icons.Rounded.Fingerprint,
+                icon = ImageVector.vectorResource(R.drawable.ic_fingerprint),
                 onClick = {
                     onTriggerBiometric(unlockTitle, unlockSubtitle) { ok ->
                         unlocked = ok
@@ -249,18 +272,51 @@ private fun BiometricGate(
 
 @Composable
 private fun AuthenticatedNavHost(
-    reservationState: com.hazemdev.hazemtakl.ui.viewmodel.ReservationDashboardUiState,
+    reservationState: ReservationDashboardUiState,
     langCode: String,
     biometricLockEnabled: Boolean,
     onCheckAndBook: () -> Unit,
+    onConfirmSingleBooking: () -> Unit,
+    onSelectDate: (String) -> Unit,
+    onSelectMeal: (MealType) -> Unit,
     onSyncFromServer: () -> Unit,
+    onRefreshLocations: () -> Unit,
     onToggleAutoReserve: (Boolean) -> Unit,
-    onUpdateSettings: (String?, Int?, Boolean?) -> Unit,
+    onSelectLocation: (BookingLocation, onConfirmed: (() -> Unit)?) -> Unit,
+    onUpdateSettings: (
+        wilayaCode: String?,
+        depotId: Int?,
+        depotName: String?,
+        excludeSaturday: Boolean?,
+        accommodationStatus: AccommodationStatus?,
+        residenceId: Int?,
+        clearResidence: Boolean,
+        residenceName: String?
+    ) -> Unit,
     onSetBiometricLock: (Boolean) -> Unit,
     onSetLanguage: (String) -> Unit,
     onClearDataAndLogout: () -> Unit
 ) {
     val navController = rememberNavController()
+    var guidedToLocationPickerOnce by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(
+        reservationState.isLoading,
+        reservationState.schedulerState.hasValidBookingLocation,
+        reservationState.eligibleLocations.size
+    ) {
+        if (!guidedToLocationPickerOnce &&
+            !reservationState.isLoading &&
+            !reservationState.schedulerState.hasValidBookingLocation &&
+            reservationState.eligibleLocations.isNotEmpty()
+        ) {
+            guidedToLocationPickerOnce = true
+            navController.navigate(BookingLocationRoute(continueToBooking = false)) {
+                launchSingleTop = true
+            }
+        }
+    }
+
     val slideDirectionStart = AnimatedContentTransitionScope.SlideDirection.Start
     val slideDirectionEnd = AnimatedContentTransitionScope.SlideDirection.End
 
@@ -287,8 +343,17 @@ private fun AuthenticatedNavHost(
                 uiState = reservationState,
                 langCode = langCode,
                 onCheckAndBook = onCheckAndBook,
+                onConfirmSingleBooking = onConfirmSingleBooking,
+                onSelectDate = onSelectDate,
+                onSelectMeal = onSelectMeal,
                 onSyncFromServer = onSyncFromServer,
                 onToggleAutoReserve = onToggleAutoReserve,
+                onSelectLocation = { loc -> onSelectLocation(loc, null) },
+                onNavigateToLocationPicker = { continueToBooking ->
+                    navController.navigate(BookingLocationRoute(continueToBooking = continueToBooking)) {
+                        launchSingleTop = true
+                    }
+                },
                 onNavigateToHistory = {
                     navController.navigate(ReservationDetailRoute) {
                         launchSingleTop = true
@@ -299,6 +364,28 @@ private fun AuthenticatedNavHost(
                         launchSingleTop = true
                     }
                 }
+            )
+        }
+
+        composable<BookingLocationRoute> { backStackEntry ->
+            val route = backStackEntry.toRoute<BookingLocationRoute>()
+            BookingLocationScreen(
+                uiState = reservationState,
+                onRefreshLocations = onRefreshLocations,
+                onConfirmLocation = { location ->
+                    onSelectLocation(location) {
+                        navController.popBackStack()
+                        if (route.continueToBooking) {
+                            onCheckAndBook()
+                        }
+                    }
+                },
+                onNavigateToSettings = {
+                    navController.navigate(SettingsRoute) {
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 

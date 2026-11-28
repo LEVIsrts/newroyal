@@ -5,13 +5,16 @@ import com.hazemdev.hazemtakl.core.errors.AppException
 import com.hazemdev.hazemtakl.core.network.ConnectivityChecker
 import com.hazemdev.hazemtakl.core.security.SecureStorageContract
 import com.hazemdev.hazemtakl.core.utils.DateUtilsDz
+import com.hazemdev.hazemtakl.data.model.AccommodationStatus
 import com.hazemdev.hazemtakl.data.model.ActivityLog
 import com.hazemdev.hazemtakl.data.model.AuthSession
+import com.hazemdev.hazemtakl.data.model.BookingLocation
 import com.hazemdev.hazemtakl.data.model.CheckOutcome
 import com.hazemdev.hazemtakl.data.model.DateReservationSummary
 import com.hazemdev.hazemtakl.data.model.MealReservation
 import com.hazemdev.hazemtakl.data.model.MealType
 import com.hazemdev.hazemtakl.data.model.ReservationCheckResult
+import com.hazemdev.hazemtakl.data.model.SchedulerStateModel
 import com.hazemdev.hazemtakl.data.model.StudentProfile
 import com.hazemdev.hazemtakl.data.remote.ProgresDataSource
 
@@ -27,15 +30,50 @@ class ProgresService(
         }
     }
 
+    private suspend fun persistSessionMetadata(
+        session: AuthSession,
+        previousState: SchedulerStateModel
+    ) {
+        if (session.discoveredLocations.isNotEmpty()) {
+            database.upsertBookingLocations(session.discoveredLocations)
+        }
+
+        val effectiveStatus = when {
+            session.accommodationStatus != AccommodationStatus.UNSPECIFIED -> session.accommodationStatus
+            else -> previousState.accommodationStatus
+        }
+
+        val matchingLocation = if (previousState.depotId == null) {
+            session.discoveredLocations.firstOrNull { loc ->
+                when (effectiveStatus) {
+                    AccommodationStatus.NON_RESIDENT -> !loc.isResidence
+                    AccommodationStatus.RESIDENT ->
+                        previousState.residenceId == null || loc.residenceId == null || loc.residenceId == previousState.residenceId
+                    AccommodationStatus.UNSPECIFIED -> true
+                }
+            }
+        } else null
+
+        database.updateSchedulerState(
+            studentMatricule = session.matricule,
+            wilayaCode = session.wilayaCode ?: matchingLocation?.wilayaCode,
+            depotId = matchingLocation?.depotId,
+            depotName = matchingLocation?.name,
+            accommodationStatus = effectiveStatus,
+            residenceId = session.residenceId,
+            residenceName = session.residenceName
+        )
+    }
+
     suspend fun login(matricule: String, password: String): AuthSession {
         ensureConnected()
         val state = database.getSchedulerState()
-        val wilaya = state.wilayaCode
 
         val session = dataSource.login(
             matricule = matricule.trim(),
             password = password,
-            wilayaCode = wilaya
+            wilayaCode = state.wilayaCode,
+            residenceId = state.effectiveResidenceParam
         )
 
         secureStorage.saveCredentials(
@@ -48,6 +86,8 @@ class ProgresService(
             expirationIso = session.expirationIso
         )
 
+        persistSessionMetadata(session, state)
+
         try {
             val profile = dataSource.fetchStudentProfile(
                 progresToken = session.progresToken,
@@ -56,10 +96,14 @@ class ProgresService(
             )
             database.updateSchedulerState(
                 studentName = profile.fullName,
+                studentMatricule = profile.matricule,
                 establishmentName = profile.establishmentName
             )
         } catch (_: Exception) {
-            database.updateSchedulerState(studentName = session.matricule)
+            database.updateSchedulerState(
+                studentName = session.matricule,
+                studentMatricule = session.matricule
+            )
         }
 
         database.insertActivityLog(
@@ -90,7 +134,8 @@ class ProgresService(
         val session = dataSource.login(
             matricule = matricule,
             password = password,
-            wilayaCode = state.wilayaCode
+            wilayaCode = state.wilayaCode,
+            residenceId = state.effectiveResidenceParam
         )
 
         secureStorage.updateTokens(
@@ -98,6 +143,7 @@ class ProgresService(
             onouToken = session.onouToken,
             expirationIso = session.expirationIso
         )
+        persistSessionMetadata(session, state)
         return session
     }
 
@@ -126,42 +172,151 @@ class ProgresService(
         val uuid = secureStorage.getUuid()
         if (!progresToken.isNullOrBlank() && !uuid.isNullOrBlank()) {
             val state = database.getSchedulerState()
+            val wilaya = state.wilayaCode?.takeIf { it.isNotBlank() }
+                ?: throw AppException.ValidationException(
+                    messageAr = "يرجى تحديد رمز الولاية وموقع الإطعام من الإعدادات أولاً.",
+                    messageEn = "Please configure your Wilaya code and dining location in Settings first."
+                )
+
             val exchanged = dataSource.exchangeOnouSession(
                 progresToken = progresToken,
                 uuid = uuid,
-                wilayaCode = state.wilayaCode
+                wilayaCode = wilaya,
+                residenceId = state.effectiveResidenceParam
             )
             secureStorage.updateTokens(
                 progresToken = progresToken,
-                onouToken = exchanged
+                onouToken = exchanged.token
             )
-            return exchanged
+            if (exchanged.discoveredLocations.isNotEmpty()) {
+                database.upsertBookingLocations(exchanged.discoveredLocations)
+            }
+            if (exchanged.accommodationStatus != AccommodationStatus.UNSPECIFIED) {
+                database.updateSchedulerState(
+                    accommodationStatus = exchanged.accommodationStatus,
+                    residenceId = exchanged.residenceId,
+                    residenceName = exchanged.residenceName
+                )
+            }
+            return exchanged.token
         }
         throw AppException.AuthException()
+    }
+
+    private suspend fun learnLocationsFromReservations(
+        reservations: List<MealReservation>,
+        state: SchedulerStateModel
+    ) {
+        val wilaya = state.wilayaCode?.takeIf { it.isNotBlank() } ?: return
+        val discovered = reservations.mapNotNull { item ->
+            val dId = item.depotId?.takeIf { it > 0 } ?: return@mapNotNull null
+            val name = item.depotName?.trim()?.takeIf { it.isNotEmpty() } ?: "#$dId"
+            BookingLocation(
+                depotId = dId,
+                name = name,
+                wilayaCode = wilaya,
+                isResidence = state.accommodationStatus == AccommodationStatus.RESIDENT,
+                residenceId = state.residenceId,
+                source = "server_history"
+            )
+        }.distinctBy { it.depotId to it.wilayaCode }
+
+        if (discovered.isNotEmpty()) {
+            database.upsertBookingLocations(discovered)
+        }
+
+        if (state.depotName.isNullOrBlank() && state.depotId != null) {
+            val matchedName = reservations
+                .firstOrNull { it.depotId == state.depotId && !it.depotName.isNullOrBlank() }
+                ?.depotName
+                ?: reservations.mapNotNull { it.depotName?.takeIf { n -> n.isNotBlank() } }
+                    .distinct()
+                    .singleOrNull()
+            if (!matchedName.isNullOrBlank()) {
+                database.updateSchedulerState(depotName = matchedName)
+            }
+        }
     }
 
     suspend fun getExistingReservations(): List<MealReservation> {
         ensureConnected()
         val token = requireOnouToken()
-        return try {
+        val list = try {
             dataSource.fetchExistingReservations(token)
         } catch (_: AppException.AuthException) {
             val renewed = refreshSession()
             val freshOnou = renewed.onouToken ?: renewed.progresToken
             dataSource.fetchExistingReservations(freshOnou)
         }
+        val state = database.getSchedulerState()
+        learnLocationsFromReservations(list, state)
+        return list
+    }
+
+    suspend fun refreshBookingLocations(): com.hazemdev.hazemtakl.data.model.BookingLocationsFetchResult {
+        ensureConnected()
+        val state = database.getSchedulerState()
+        var progresToken = secureStorage.getProgresToken()
+        var onouToken = secureStorage.getOnouToken()
+        var uuid = secureStorage.getUuid()
+
+        if (progresToken.isNullOrBlank() || uuid.isNullOrBlank()) {
+            val renewed = refreshSession()
+            progresToken = renewed.progresToken
+            onouToken = renewed.onouToken
+            uuid = renewed.uuid
+        }
+
+        val result = try {
+            dataSource.fetchAvailableBookingLocations(
+                progresToken = progresToken,
+                onouToken = onouToken,
+                uuid = uuid,
+                wilayaCode = state.wilayaCode,
+                residenceId = state.effectiveResidenceParam
+            )
+        } catch (_: AppException.AuthException) {
+            val renewed = refreshSession()
+            dataSource.fetchAvailableBookingLocations(
+                progresToken = renewed.progresToken,
+                onouToken = renewed.onouToken,
+                uuid = renewed.uuid,
+                wilayaCode = renewed.wilayaCode ?: state.wilayaCode,
+                residenceId = state.effectiveResidenceParam
+            )
+        }
+
+        if (result.locations.isNotEmpty()) {
+            database.upsertBookingLocations(result.locations)
+        }
+        if (result.accommodationStatus != AccommodationStatus.UNSPECIFIED) {
+            database.updateSchedulerState(
+                accommodationStatus = result.accommodationStatus,
+                residenceId = result.residenceId,
+                residenceName = result.residenceName
+            )
+        }
+        return result
     }
 
     suspend fun checkAndBook3Days(isAutomatic: Boolean = false): ReservationCheckResult {
         ensureConnected()
+        val state = database.getSchedulerState()
+        if (!state.hasValidBookingLocation) {
+            throw AppException.ValidationException(
+                messageAr = "لم يتم تحديد موقع حجز صالح (الولاية ومعرّف المطعم). يرجى اختيار موقع الحجز من الإعدادات.",
+                messageEn = "No valid booking location configured. Please select your dining location in Settings."
+            )
+        }
+
         val now = DateUtilsDz.nowInAlgiers()
         val todayDate = now.toLocalDate()
         val nowIso = DateUtilsDz.nowInAlgiersIso()
 
-        val state = database.getSchedulerState()
         val excludeSaturday = state.excludeSaturday
-        val wilaya = state.wilayaCode
-        val depotId = state.depotId
+        val wilaya = state.wilayaCode!!
+        val depotId = state.depotId!!
+        val residenceId = state.effectiveResidenceParam
 
         var token = requireOnouToken()
         val uuid = secureStorage.getUuid().orEmpty()
@@ -198,7 +353,8 @@ class ProgresService(
                         dateReserve = date,
                         mealType = meal,
                         wilayaCode = wilaya,
-                        depotId = depotId
+                        depotId = depotId,
+                        residenceId = residenceId
                     )
                     if (!attempt.accepted) {
                         lastAttemptError = attempt.message
@@ -212,7 +368,8 @@ class ProgresService(
                         dateReserve = date,
                         mealType = meal,
                         wilayaCode = wilaya,
-                        depotId = depotId
+                        depotId = depotId,
+                        residenceId = residenceId
                     )
                     if (!retryAttempt.accepted) {
                         lastAttemptError = retryAttempt.message
@@ -313,6 +470,180 @@ class ProgresService(
             nextScheduledRunDate = nextRunDate,
             verifiedAt = nowIso,
             errorMessage = lastAttemptError
+        )
+    }
+
+    suspend fun reserveSingleMeal(
+        dateReserve: String,
+        mealType: MealType
+    ): ReservationCheckResult {
+        ensureConnected()
+        val state = database.getSchedulerState()
+        if (!state.hasValidBookingLocation) {
+            throw AppException.ValidationException(
+                messageAr = "لم يتم تحديد موقع حجز صالح (الولاية ومعرّف المطعم). يرجى اختيار مكان الحجز أولاً.",
+                messageEn = "No valid booking location configured. Please select your booking location first."
+            )
+        }
+
+        val now = DateUtilsDz.nowInAlgiers()
+        val todayDate = now.toLocalDate()
+        val nowIso = DateUtilsDz.nowInAlgiersIso()
+        val excludeSaturday = state.excludeSaturday
+
+        if (!DateUtilsDz.isDateEligible(dateReserve, anchorDate = todayDate, excludeSaturday = excludeSaturday)) {
+            throw AppException.ValidationException(
+                messageAr = "التاريخ المحدد ($dateReserve) غير مؤهل للحجز.",
+                messageEn = "Selected date ($dateReserve) is not eligible for reservation."
+            )
+        }
+
+        val wilaya = state.wilayaCode!!
+        val depotId = state.depotId!!
+        val residenceId = state.effectiveResidenceParam
+
+        var token = requireOnouToken()
+        val uuid = secureStorage.getUuid().orEmpty()
+
+        val existing = getExistingReservations()
+        val alreadyConfirmed = existing.any {
+            it.dateReserve == dateReserve && it.mealType == mealType
+        }
+        if (alreadyConfirmed) {
+            database.replaceServerReservations(existing)
+            return ReservationCheckResult(
+                outcome = CheckOutcome.ALREADY_UP_TO_DATE,
+                targetWindowDates = listOf(dateReserve),
+                dateSummaries = listOf(
+                    DateReservationSummary(
+                        date = dateReserve,
+                        breakfastConfirmed = mealType == MealType.BREAKFAST || existing.any { it.dateReserve == dateReserve && it.mealType == MealType.BREAKFAST },
+                        lunchConfirmed = mealType == MealType.LUNCH || existing.any { it.dateReserve == dateReserve && it.mealType == MealType.LUNCH },
+                        dinnerConfirmed = mealType == MealType.DINNER || existing.any { it.dateReserve == dateReserve && it.mealType == MealType.DINNER }
+                    )
+                ),
+                verifiedServerReservations = existing,
+                requestedCount = 0,
+                confirmedCount = 1,
+                lastReservedDate = state.lastReservedDate,
+                nextScheduledRunDate = state.nextScheduledRunDate,
+                verifiedAt = nowIso,
+                errorMessage = null
+            )
+        }
+
+        var attemptError: String? = null
+        try {
+            val attempt = dataSource.submitMealReservation(
+                onouToken = token,
+                uuid = uuid,
+                dateReserve = dateReserve,
+                mealType = mealType,
+                wilayaCode = wilaya,
+                depotId = depotId,
+                residenceId = residenceId
+            )
+            if (!attempt.accepted) {
+                attemptError = attempt.message
+            }
+        } catch (_: AppException.AuthException) {
+            val renewed = refreshSession()
+            token = renewed.onouToken ?: renewed.progresToken
+            val retryAttempt = dataSource.submitMealReservation(
+                onouToken = token,
+                uuid = renewed.uuid,
+                dateReserve = dateReserve,
+                mealType = mealType,
+                wilayaCode = wilaya,
+                depotId = depotId,
+                residenceId = residenceId
+            )
+            if (!retryAttempt.accepted) {
+                attemptError = retryAttempt.message
+            }
+        } catch (e: AppException) {
+            attemptError = e.messageAr
+        }
+
+        val verifiedList = getExistingReservations()
+        database.replaceServerReservations(verifiedList)
+
+        val b = verifiedList.any { it.dateReserve == dateReserve && it.mealType == MealType.BREAKFAST }
+        val l = verifiedList.any { it.dateReserve == dateReserve && it.mealType == MealType.LUNCH }
+        val d = verifiedList.any { it.dateReserve == dateReserve && it.mealType == MealType.DINNER }
+        val targetConfirmed = when (mealType) {
+            MealType.BREAKFAST -> b
+            MealType.LUNCH -> l
+            MealType.DINNER -> d
+        }
+
+        val todayStr = DateUtilsDz.formatIsoDate(todayDate)
+        val upcomingConfirmedDates = verifiedList
+            .map { it.dateReserve }
+            .filter { it >= todayStr }
+            .distinct()
+            .sorted()
+
+        val lastReservedDate = upcomingConfirmedDates.lastOrNull() ?: state.lastReservedDate
+        val nextRunDate = DateUtilsDz.calculateNextScheduledRunDate(
+            lastReservedDate = lastReservedDate,
+            fallbackAnchor = todayDate
+        )
+
+        if (targetConfirmed) {
+            database.updateSchedulerState(
+                lastReservedDate = lastReservedDate,
+                nextScheduledRunDate = nextRunDate,
+                lastSuccessfulSync = nowIso
+            )
+        }
+
+        val outcome = if (targetConfirmed) CheckOutcome.SUCCESS else CheckOutcome.FAILURE
+        val finalError = if (targetConfirmed) {
+            null
+        } else {
+            attemptError?.takeIf { it.isNotBlank() }
+                ?: "تعذر تأكيد حجز ${mealType.labelAr} ليوم $dateReserve لدى منصة ONOU."
+        }
+
+        database.insertActivityLog(
+            ActivityLog(
+                actionType = "single_meal_book",
+                status = if (targetConfirmed) "success" else "failure",
+                title = if (targetConfirmed) {
+                    "تم تأكيد حجز ${mealType.labelAr}"
+                } else {
+                    "تعذر تأكيد حجز ${mealType.labelAr}"
+                },
+                details = buildString {
+                    append("التاريخ: $dateReserve | الموقع: ${state.depotName ?: "#$depotId"}")
+                    if (!finalError.isNullOrBlank()) {
+                        append(" | $finalError")
+                    }
+                },
+                createdAt = nowIso
+            )
+        )
+
+        return ReservationCheckResult(
+            outcome = outcome,
+            targetWindowDates = listOf(dateReserve),
+            dateSummaries = listOf(
+                DateReservationSummary(
+                    date = dateReserve,
+                    breakfastConfirmed = b,
+                    lunchConfirmed = l,
+                    dinnerConfirmed = d,
+                    errorMessage = finalError
+                )
+            ),
+            verifiedServerReservations = verifiedList,
+            requestedCount = 1,
+            confirmedCount = if (targetConfirmed) 1 else 0,
+            lastReservedDate = lastReservedDate,
+            nextScheduledRunDate = nextRunDate,
+            verifiedAt = nowIso,
+            errorMessage = finalError
         )
     }
 

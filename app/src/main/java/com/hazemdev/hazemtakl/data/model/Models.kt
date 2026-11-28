@@ -42,12 +42,46 @@ enum class ReservationStatus(val key: String) {
     }
 }
 
+enum class AccommodationStatus(val key: String) {
+    UNSPECIFIED("UNSPECIFIED"),
+    NON_RESIDENT("NON_RESIDENT"),
+    RESIDENT("RESIDENT");
+
+    companion object {
+        fun fromKey(key: String?): AccommodationStatus =
+            entries.firstOrNull { it.key == key } ?: UNSPECIFIED
+    }
+}
+
+data class BookingLocation(
+    val id: Long = 0,
+    val depotId: Int,
+    val name: String,
+    val wilayaCode: String,
+    val isResidence: Boolean = false,
+    val residenceId: Int? = null,
+    val isApproved: Boolean = false,
+    val source: String = "manual"
+) {
+    val isValid: Boolean
+        get() = depotId > 0 && wilayaCode.isNotBlank() && name.isNotBlank()
+}
+
+data class BookingLocationsFetchResult(
+    val accommodationStatus: AccommodationStatus = AccommodationStatus.UNSPECIFIED,
+    val residenceId: Int? = null,
+    val residenceName: String? = null,
+    val wilayaCode: String? = null,
+    val locations: List<BookingLocation> = emptyList()
+)
+
 data class MealReservation(
     val serverId: Int? = null,
     val dateReserve: String,
     val mealType: MealType,
     val mealNameAr: String,
     val mealNameFr: String? = null,
+    val depotId: Int? = null,
     val depotName: String? = null,
     val status: ReservationStatus,
     val verifiedAt: String,
@@ -60,7 +94,12 @@ data class AuthSession(
     val progresToken: String,
     val onouToken: String? = null,
     val expirationIso: String? = null,
-    val establishmentId: String? = null
+    val establishmentId: String? = null,
+    val wilayaCode: String? = null,
+    val accommodationStatus: AccommodationStatus = AccommodationStatus.UNSPECIFIED,
+    val residenceId: Int? = null,
+    val residenceName: String? = null,
+    val discoveredLocations: List<BookingLocation> = emptyList()
 ) {
     val isExpired: Boolean
         get() {
@@ -69,6 +108,14 @@ data class AuthSession(
             return Instant.now().isAfter(exp.minusSeconds(120))
         }
 }
+
+data class OnouSessionResult(
+    val token: String,
+    val accommodationStatus: AccommodationStatus = AccommodationStatus.UNSPECIFIED,
+    val residenceId: Int? = null,
+    val residenceName: String? = null,
+    val discoveredLocations: List<BookingLocation> = emptyList()
+)
 
 data class StudentProfile(
     val uuid: String,
@@ -130,8 +177,23 @@ data class SchedulerStateModel(
     val lastSuccessfulSync: String? = null,
     val autoReserveEnabled: Boolean = false,
     val studentName: String? = null,
+    val studentMatricule: String? = null,
     val establishmentName: String? = null,
-    val wilayaCode: String = "05",
-    val depotId: Int = 51,
-    val excludeSaturday: Boolean = false
-)
+    val wilayaCode: String? = null,
+    val depotId: Int? = null,
+    val depotName: String? = null,
+    val excludeSaturday: Boolean = false,
+    val accommodationStatus: AccommodationStatus = AccommodationStatus.UNSPECIFIED,
+    val residenceId: Int? = null,
+    val residenceName: String? = null
+) {
+    val hasValidBookingLocation: Boolean
+        get() = !wilayaCode.isNullOrBlank() && (depotId != null && depotId > 0)
+
+    val effectiveResidenceParam: Int
+        get() = if (accommodationStatus == AccommodationStatus.RESIDENT && (residenceId ?: 0) > 0) {
+            residenceId!!
+        } else {
+            0
+        }
+}

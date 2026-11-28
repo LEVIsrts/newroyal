@@ -5,9 +5,13 @@ import com.hazemdev.hazemtakl.core.errors.AppException
 import com.hazemdev.hazemtakl.core.network.NetworkClientFactory
 import com.hazemdev.hazemtakl.core.network.RetryExecutor
 import com.hazemdev.hazemtakl.core.utils.DateUtilsDz
+import com.hazemdev.hazemtakl.data.model.AccommodationStatus
 import com.hazemdev.hazemtakl.data.model.AuthSession
+import com.hazemdev.hazemtakl.data.model.BookingLocation
+import com.hazemdev.hazemtakl.data.model.BookingLocationsFetchResult
 import com.hazemdev.hazemtakl.data.model.MealReservation
 import com.hazemdev.hazemtakl.data.model.MealType
+import com.hazemdev.hazemtakl.data.model.OnouSessionResult
 import com.hazemdev.hazemtakl.data.model.ReservationStatus
 import com.hazemdev.hazemtakl.data.model.StudentProfile
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +27,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -43,14 +46,16 @@ interface ProgresDataSource {
     suspend fun login(
         matricule: String,
         password: String,
-        wilayaCode: String = ApiConstants.DEFAULT_WILAYA
+        wilayaCode: String? = null,
+        residenceId: Int = 0
     ): AuthSession
 
     suspend fun exchangeOnouSession(
         progresToken: String,
         uuid: String,
-        wilayaCode: String = ApiConstants.DEFAULT_WILAYA
-    ): String
+        wilayaCode: String,
+        residenceId: Int = 0
+    ): OnouSessionResult
 
     suspend fun fetchStudentProfile(
         progresToken: String,
@@ -68,8 +73,21 @@ interface ProgresDataSource {
         dateReserve: String,
         mealType: MealType,
         wilayaCode: String,
-        depotId: Int
+        depotId: Int,
+        residenceId: Int = 0
     ): MealBookingAttemptResult
+
+    /**
+     * Queries verified PROGRES/ONOU session and reservation history endpoints for eligible locations.
+     * Note: PROGRES/ONOU do not expose a documented public depot/residence directory endpoint.
+     */
+    suspend fun fetchAvailableBookingLocations(
+        progresToken: String,
+        onouToken: String?,
+        uuid: String,
+        wilayaCode: String?,
+        residenceId: Int = 0
+    ): BookingLocationsFetchResult
 }
 
 class ProgresApiDataSource(
@@ -140,10 +158,136 @@ class ProgresApiDataSource(
     private fun JsonObject.boolVal(key: String): Boolean? =
         (this[key] as? JsonPrimitive)?.booleanOrNull
 
+    private data class ParsedAccommodationMetadata(
+        val status: AccommodationStatus,
+        val residenceId: Int?,
+        val residenceName: String?,
+        val locations: List<BookingLocation>
+    )
+
+    private fun parseOptionalMetadata(
+        obj: JsonObject?,
+        wilayaCode: String?,
+        sourceTag: String
+    ): ParsedAccommodationMetadata {
+        if (obj == null) {
+            return ParsedAccommodationMetadata(
+                status = AccommodationStatus.UNSPECIFIED,
+                residenceId = null,
+                residenceName = null,
+                locations = emptyList()
+            )
+        }
+
+        val explicitBool = obj.boolVal("hebergement")
+            ?: obj.boolVal("isHeberge")
+            ?: obj.boolVal("hasResidence")
+            ?: obj.boolVal("heberge")
+
+        val resId = (obj.intVal("id_residence")
+            ?: obj.intVal("residenceId")
+            ?: obj.intVal("residence"))
+            ?.takeIf { it > 0 }
+
+        val resName = (obj.str("residence_ar")
+            ?: obj.str("residenceAr")
+            ?: obj.str("residenceName")
+            ?: obj.str("nomResidence"))
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+        val status = when {
+            explicitBool == true || resId != null || resName != null -> AccommodationStatus.RESIDENT
+            explicitBool == false -> AccommodationStatus.NON_RESIDENT
+            else -> AccommodationStatus.UNSPECIFIED
+        }
+
+        val locations = mutableListOf<BookingLocation>()
+        val fallbackWilaya = wilayaCode.orEmpty()
+
+        val singleDepotId = obj.intVal("idDepot") ?: obj.intVal("depot_id") ?: obj.intVal("id_depot")
+        val singleDepotName = (obj.str("depot_ar") ?: obj.str("depotName") ?: obj.str("ll_depot_ar"))
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        if (singleDepotId != null && singleDepotId > 0 && fallbackWilaya.isNotBlank()) {
+            val singleApproved = obj.boolVal("isApproved")
+                ?: obj.boolVal("is_approved")
+                ?: obj.boolVal("approved")
+                ?: (resId != null)
+            locations.add(
+                BookingLocation(
+                    depotId = singleDepotId,
+                    name = singleDepotName ?: "#$singleDepotId",
+                    wilayaCode = fallbackWilaya,
+                    isResidence = resId != null,
+                    residenceId = resId,
+                    isApproved = singleApproved,
+                    source = sourceTag
+                )
+            )
+        }
+
+        val arrayCandidate = (obj["depots"] as? JsonArray)
+            ?: (obj["restaurants"] as? JsonArray)
+            ?: (obj["locations"] as? JsonArray)
+            ?: (obj["data"] as? JsonArray)
+
+        arrayCandidate?.forEach { element ->
+            val item = element as? JsonObject ?: return@forEach
+            val dId = item.intVal("idDepot")
+                ?: item.intVal("depot_id")
+                ?: item.intVal("id_depot")
+                ?: item.intVal("id")
+                ?: return@forEach
+            if (dId <= 0) return@forEach
+
+            val dWilaya = (item.str("wilaya") ?: item.str("wilaya_code") ?: fallbackWilaya).trim()
+            if (dWilaya.isBlank()) return@forEach
+
+            val dResId = (item.intVal("id_residence") ?: item.intVal("residence") ?: resId)
+                ?.takeIf { it > 0 }
+            val dExplicitIsResidence = item.boolVal("isResidence") ?: item.boolVal("is_residence")
+            val dIsResidence = dExplicitIsResidence ?: (dResId != null)
+            val dIsApproved = item.boolVal("isApproved")
+                ?: item.boolVal("is_approved")
+                ?: item.boolVal("approved")
+                ?: item.boolVal("isDefault")
+                ?: (dIsResidence && dResId != null && resId != null && dResId == resId)
+
+            val dName = (item.str("ll_depot_ar")
+                ?: item.str("depot_ar")
+                ?: item.str("name")
+                ?: item.str("nom"))
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: "#$dId"
+
+            locations.add(
+                BookingLocation(
+                    depotId = dId,
+                    name = dName,
+                    wilayaCode = dWilaya,
+                    isResidence = dIsResidence,
+                    residenceId = if (dIsResidence) dResId else null,
+                    isApproved = dIsApproved,
+                    source = sourceTag
+                )
+            )
+        }
+
+        return ParsedAccommodationMetadata(
+            status = status,
+            residenceId = resId,
+            residenceName = resName,
+            locations = locations.distinctBy { it.depotId to it.wilayaCode }
+        )
+    }
+
     override suspend fun login(
         matricule: String,
         password: String,
-        wilayaCode: String
+        wilayaCode: String?,
+        residenceId: Int
     ): AuthSession = RetryExecutor.executeWithRetry {
         withContext(Dispatchers.IO) {
             val bodyStr = buildJsonObject {
@@ -179,22 +323,44 @@ class ProgresApiDataSource(
                     )
                 }
 
-                val serverWilaya = obj.str("wilaya")?.trim()
-                val effectiveWilaya = if (!serverWilaya.isNullOrEmpty()) serverWilaya else wilayaCode
+                val serverWilaya = obj.str("wilaya")?.trim()?.takeIf { it.isNotEmpty() }
+                val effectiveWilaya = serverWilaya ?: wilayaCode?.trim()?.takeIf { it.isNotEmpty() }
+                val authMeta = parseOptionalMetadata(obj, effectiveWilaya, sourceTag = "progres_auth")
 
-                val onouToken = exchangeOnouSession(
-                    progresToken = progresToken,
-                    uuid = uuid,
-                    wilayaCode = effectiveWilaya
-                )
+                val effectiveResidence = authMeta.residenceId ?: residenceId
+                val onouResult = if (!effectiveWilaya.isNullOrBlank()) {
+                    exchangeOnouSession(
+                        progresToken = progresToken,
+                        uuid = uuid,
+                        wilayaCode = effectiveWilaya,
+                        residenceId = effectiveResidence
+                    )
+                } else {
+                    null
+                }
+
+                val finalStatus = when {
+                    onouResult != null && onouResult.accommodationStatus != AccommodationStatus.UNSPECIFIED ->
+                        onouResult.accommodationStatus
+                    else -> authMeta.status
+                }
+                val finalResidenceId = onouResult?.residenceId ?: authMeta.residenceId
+                val finalResidenceName = onouResult?.residenceName ?: authMeta.residenceName
+                val allLocations = (authMeta.locations + onouResult?.discoveredLocations.orEmpty())
+                    .distinctBy { it.depotId to it.wilayaCode }
 
                 AuthSession(
                     matricule = matricule.trim(),
                     uuid = uuid,
                     progresToken = progresToken,
-                    onouToken = onouToken,
+                    onouToken = onouResult?.token,
                     expirationIso = obj.str("expirationDate"),
-                    establishmentId = obj.str("etablissementId")
+                    establishmentId = obj.str("etablissementId"),
+                    wilayaCode = effectiveWilaya,
+                    accommodationStatus = finalStatus,
+                    residenceId = finalResidenceId,
+                    residenceName = finalResidenceName,
+                    discoveredLocations = allLocations
                 )
             }
         }
@@ -203,14 +369,15 @@ class ProgresApiDataSource(
     override suspend fun exchangeOnouSession(
         progresToken: String,
         uuid: String,
-        wilayaCode: String
-    ): String = RetryExecutor.executeWithRetry {
+        wilayaCode: String,
+        residenceId: Int
+    ): OnouSessionResult = RetryExecutor.executeWithRetry {
         withContext(Dispatchers.IO) {
             val bodyStr = buildJsonObject {
                 put("uuid", uuid)
                 put("token", progresToken)
                 put("wilaya", wilayaCode)
-                put("residence", 0)
+                put("residence", residenceId)
             }.toString()
 
             val request = Request.Builder()
@@ -228,8 +395,16 @@ class ProgresApiDataSource(
 
                 val raw = resp.body?.string().orEmpty()
                 val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
-                val token = obj?.str("token").orEmpty()
-                if (token.isNotBlank()) token else progresToken
+                val token = obj?.str("token").orEmpty().ifBlank { progresToken }
+                val onouMeta = parseOptionalMetadata(obj, wilayaCode, sourceTag = "onou_login")
+
+                OnouSessionResult(
+                    token = token,
+                    accommodationStatus = onouMeta.status,
+                    residenceId = onouMeta.residenceId,
+                    residenceName = onouMeta.residenceName,
+                    discoveredLocations = onouMeta.locations
+                )
             }
         }
     }
@@ -348,6 +523,9 @@ class ProgresApiDataSource(
                         mealType = mealType,
                         mealNameAr = mealAr.ifEmpty { mealType.labelAr },
                         mealNameFr = item.str("mealtype_fr"),
+                        depotId = item.intVal("id_depot")
+                            ?: item.intVal("depot_id")
+                            ?: item.intVal("idDepot"),
                         depotName = item.str("depot_ar"),
                         status = ReservationStatus.CONFIRMED,
                         verifiedAt = verifiedAt
@@ -363,7 +541,8 @@ class ProgresApiDataSource(
         dateReserve: String,
         mealType: MealType,
         wilayaCode: String,
-        depotId: Int
+        depotId: Int,
+        residenceId: Int
     ): MealBookingAttemptResult = RetryExecutor.executeWithRetry {
         withContext(Dispatchers.IO) {
             val detailStr = buildJsonObject {
@@ -375,7 +554,7 @@ class ProgresApiDataSource(
             val bodyStr = buildJsonObject {
                 put("uuid", uuid)
                 put("wilaya", wilayaCode)
-                put("residence", 0)
+                put("residence", residenceId)
                 put("token", onouToken)
                 put("details", buildJsonArray { add(JsonPrimitive(detailStr)) })
             }.toString()
@@ -412,5 +591,63 @@ class ProgresApiDataSource(
                 )
             }
         }
+    }
+
+    override suspend fun fetchAvailableBookingLocations(
+        progresToken: String,
+        onouToken: String?,
+        uuid: String,
+        wilayaCode: String?,
+        residenceId: Int
+    ): BookingLocationsFetchResult {
+        val discovered = mutableListOf<BookingLocation>()
+        var status = AccommodationStatus.UNSPECIFIED
+        var resId: Int? = null
+        var resName: String? = null
+        var activeOnouToken = onouToken?.takeIf { it.isNotBlank() }
+
+        val cleanWilaya = wilayaCode?.trim()?.takeIf { it.isNotEmpty() }
+        if (cleanWilaya != null && progresToken.isNotBlank() && uuid.isNotBlank()) {
+            val sessionResult = exchangeOnouSession(
+                progresToken = progresToken,
+                uuid = uuid,
+                wilayaCode = cleanWilaya,
+                residenceId = residenceId
+            )
+            activeOnouToken = sessionResult.token
+            if (sessionResult.accommodationStatus != AccommodationStatus.UNSPECIFIED) {
+                status = sessionResult.accommodationStatus
+            }
+            resId = sessionResult.residenceId
+            resName = sessionResult.residenceName
+            discovered.addAll(sessionResult.discoveredLocations)
+        }
+
+        if (!activeOnouToken.isNullOrBlank() && cleanWilaya != null) {
+            val reservations = fetchExistingReservations(activeOnouToken)
+            reservations.forEach { item ->
+                val dId = item.depotId?.takeIf { it > 0 } ?: return@forEach
+                val dName = item.depotName?.trim()?.takeIf { it.isNotEmpty() } ?: "#$dId"
+                discovered.add(
+                    BookingLocation(
+                        depotId = dId,
+                        name = dName,
+                        wilayaCode = cleanWilaya,
+                        isResidence = status == AccommodationStatus.RESIDENT,
+                        residenceId = resId,
+                        isApproved = false,
+                        source = "server_history"
+                    )
+                )
+            }
+        }
+
+        return BookingLocationsFetchResult(
+            accommodationStatus = status,
+            residenceId = resId,
+            residenceName = resName,
+            wilayaCode = cleanWilaya,
+            locations = discovered.distinctBy { it.depotId to it.wilayaCode }
+        )
     }
 }

@@ -43,6 +43,24 @@ interface SchedulerStateDao {
 }
 
 @Dao
+interface BookingLocationDao {
+    @Query("SELECT * FROM booking_locations ORDER BY is_approved DESC, is_residence DESC, id ASC")
+    fun observeLocations(): Flow<List<BookingLocationEntity>>
+
+    @Query("SELECT * FROM booking_locations ORDER BY is_approved DESC, is_residence DESC, id ASC")
+    suspend fun getLocations(): List<BookingLocationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLocation(location: BookingLocationEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(locations: List<BookingLocationEntity>)
+
+    @Query("DELETE FROM booking_locations")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface ActivityLogDao {
     @Query("SELECT * FROM activity_logs ORDER BY id DESC LIMIT :limit")
     fun observeLogs(limit: Int = 50): Flow<List<ActivityLogEntity>>

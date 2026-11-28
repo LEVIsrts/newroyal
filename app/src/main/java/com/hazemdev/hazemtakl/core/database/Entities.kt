@@ -4,7 +4,9 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.hazemdev.hazemtakl.data.model.AccommodationStatus
 import com.hazemdev.hazemtakl.data.model.ActivityLog
+import com.hazemdev.hazemtakl.data.model.BookingLocation
 import com.hazemdev.hazemtakl.data.model.MealReservation
 import com.hazemdev.hazemtakl.data.model.MealType
 import com.hazemdev.hazemtakl.data.model.ReservationStatus
@@ -21,6 +23,7 @@ data class ReservationEntity(
     @ColumnInfo(name = "meal_type") val mealType: Int,
     @ColumnInfo(name = "meal_name_ar") val mealNameAr: String,
     @ColumnInfo(name = "meal_name_fr") val mealNameFr: String? = null,
+    @ColumnInfo(name = "depot_id") val depotId: Int? = null,
     @ColumnInfo(name = "depot_name") val depotName: String? = null,
     @ColumnInfo(name = "status") val status: String,
     @ColumnInfo(name = "verified_at") val verifiedAt: String,
@@ -32,6 +35,7 @@ data class ReservationEntity(
         mealType = MealType.fromServer(menuType = mealType),
         mealNameAr = mealNameAr,
         mealNameFr = mealNameFr,
+        depotId = depotId,
         depotName = depotName,
         status = ReservationStatus.fromString(status),
         verifiedAt = verifiedAt,
@@ -45,6 +49,7 @@ data class ReservationEntity(
             mealType = item.mealType.id,
             mealNameAr = item.mealNameAr,
             mealNameFr = item.mealNameFr,
+            depotId = item.depotId,
             depotName = item.depotName,
             status = item.status.key,
             verifiedAt = item.verifiedAt,
@@ -61,10 +66,15 @@ data class SchedulerStateEntity(
     @ColumnInfo(name = "last_successful_sync") val lastSuccessfulSync: String? = null,
     @ColumnInfo(name = "auto_reserve_enabled") val autoReserveEnabled: Int = 0,
     @ColumnInfo(name = "student_name") val studentName: String? = null,
+    @ColumnInfo(name = "student_matricule") val studentMatricule: String? = null,
     @ColumnInfo(name = "establishment_name") val establishmentName: String? = null,
-    @ColumnInfo(name = "wilaya_code") val wilayaCode: String = "05",
-    @ColumnInfo(name = "depot_id") val depotId: Int = 51,
-    @ColumnInfo(name = "exclude_saturday") val excludeSaturday: Int = 0
+    @ColumnInfo(name = "wilaya_code") val wilayaCode: String? = null,
+    @ColumnInfo(name = "depot_id") val depotId: Int? = null,
+    @ColumnInfo(name = "depot_name") val depotName: String? = null,
+    @ColumnInfo(name = "exclude_saturday") val excludeSaturday: Int = 0,
+    @ColumnInfo(name = "accommodation_status") val accommodationStatus: String = AccommodationStatus.UNSPECIFIED.key,
+    @ColumnInfo(name = "residence_id") val residenceId: Int? = null,
+    @ColumnInfo(name = "residence_name") val residenceName: String? = null
 ) {
     fun toDomain(): SchedulerStateModel = SchedulerStateModel(
         lastReservedDate = lastReservedDate,
@@ -72,11 +82,54 @@ data class SchedulerStateEntity(
         lastSuccessfulSync = lastSuccessfulSync,
         autoReserveEnabled = autoReserveEnabled == 1,
         studentName = studentName,
+        studentMatricule = studentMatricule,
         establishmentName = establishmentName,
         wilayaCode = wilayaCode,
         depotId = depotId,
-        excludeSaturday = excludeSaturday == 1
+        depotName = depotName,
+        excludeSaturday = excludeSaturday == 1,
+        accommodationStatus = AccommodationStatus.fromKey(accommodationStatus),
+        residenceId = residenceId,
+        residenceName = residenceName
     )
+}
+
+@Entity(
+    tableName = "booking_locations",
+    indices = [Index(value = ["depot_id", "wilaya_code"], unique = true)]
+)
+data class BookingLocationEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(name = "depot_id") val depotId: Int,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "wilaya_code") val wilayaCode: String,
+    @ColumnInfo(name = "is_residence") val isResidence: Int = 0,
+    @ColumnInfo(name = "residence_id") val residenceId: Int? = null,
+    @ColumnInfo(name = "is_approved") val isApproved: Int = 0,
+    @ColumnInfo(name = "source") val source: String = "manual"
+) {
+    fun toDomain(): BookingLocation = BookingLocation(
+        id = id,
+        depotId = depotId,
+        name = name,
+        wilayaCode = wilayaCode,
+        isResidence = isResidence == 1,
+        residenceId = residenceId,
+        isApproved = isApproved == 1,
+        source = source
+    )
+
+    companion object {
+        fun fromDomain(loc: BookingLocation): BookingLocationEntity = BookingLocationEntity(
+            depotId = loc.depotId,
+            name = loc.name,
+            wilayaCode = loc.wilayaCode,
+            isResidence = if (loc.isResidence) 1 else 0,
+            residenceId = loc.residenceId,
+            isApproved = if (loc.isApproved) 1 else 0,
+            source = loc.source
+        )
+    }
 }
 
 @Entity(tableName = "activity_logs")

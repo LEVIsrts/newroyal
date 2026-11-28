@@ -24,14 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Login
-import androidx.compose.material.icons.outlined.Badge
-import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.VerifiedUser
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,9 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -136,7 +131,7 @@ fun LoginScreen(
 
             RoyalSectionHeader(
                 title = stringResource(R.string.login_title),
-                icon = Icons.Rounded.Security
+                icon = ImageVector.vectorResource(R.drawable.ic_security)
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
@@ -174,7 +169,7 @@ fun LoginScreen(
                         },
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Outlined.Badge,
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_badge),
                                 contentDescription = null,
                                 tint = HazemRoyalColors.BrightGold
                             )
@@ -216,11 +211,9 @@ fun LoginScreen(
                         trailingIcon = {
                             IconButton(onClick = { obscurePassword = !obscurePassword }) {
                                 Icon(
-                                    imageVector = if (obscurePassword) {
-                                        Icons.Outlined.Visibility
-                                    } else {
-                                        Icons.Outlined.VisibilityOff
-                                    },
+                                    imageVector = ImageVector.vectorResource(
+                                        if (obscurePassword) R.drawable.ic_visibility else R.drawable.ic_visibility_off
+                                    ),
                                     contentDescription = stringResource(R.string.toggle_password_cd),
                                     tint = HazemRoyalColors.SecondaryText
                                 )
@@ -262,7 +255,7 @@ fun LoginScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.ErrorOutline,
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_error_outline),
                             contentDescription = null,
                             tint = HazemRoyalColors.PrimaryRed
                         )
@@ -286,7 +279,7 @@ fun LoginScreen(
                 } else {
                     stringResource(R.string.login_button)
                 },
-                icon = Icons.AutoMirrored.Rounded.Login,
+                icon = ImageVector.vectorResource(R.drawable.ic_login),
                 isLoading = authState.isSubmitting,
                 onClick = { submit() },
                 testTag = "login_button"
@@ -304,7 +297,7 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.Start
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.VerifiedUser,
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_verified_user),
                         contentDescription = null,
                         tint = HazemRoyalColors.BrightGold,
                         modifier = Modifier.size(20.dp)
