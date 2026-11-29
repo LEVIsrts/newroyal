@@ -68,7 +68,7 @@ class ReservationRepository(
                 messageEn = "This location is not in your account's allowed booking locations."
             )
         }
-        if (currentState.accommodationStatus != AccommodationStatus.RESIDENT && location.isResidence) {
+        if (currentState.accommodationStatus == AccommodationStatus.NON_RESIDENT && location.isResidence) {
             throw com.hazemdev.hazemtakl.core.errors.AppException.ValidationException(
                 messageAr = "هذا الموقع مخصص للطلبة المقيمين بالإقامة الجامعية فقط.",
                 messageEn = "This location is reserved for university residence students only."

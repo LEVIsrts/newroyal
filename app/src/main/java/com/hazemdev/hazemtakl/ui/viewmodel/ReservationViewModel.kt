@@ -10,6 +10,7 @@ import com.hazemdev.hazemtakl.data.model.AccommodationStatus
 import com.hazemdev.hazemtakl.data.model.ActivityLog
 import com.hazemdev.hazemtakl.data.model.BookingLocation
 import com.hazemdev.hazemtakl.data.model.CheckOutcome
+import com.hazemdev.hazemtakl.data.model.DefaultResidencesCatalog
 import com.hazemdev.hazemtakl.data.model.MealReservation
 import com.hazemdev.hazemtakl.data.model.MealType
 import com.hazemdev.hazemtakl.data.model.ReservationCheckResult
@@ -105,6 +106,16 @@ data class ReservationDashboardUiState(
                         .thenByDescending { !it.isResidence }
                         .thenBy { it.depotId }
                 )
+        }
+
+    val dropdownLocations: List<BookingLocation>
+        get() = if (schedulerState.accommodationStatus == AccommodationStatus.NON_RESIDENT) {
+            eligibleLocations
+        } else {
+            DefaultResidencesCatalog.mergeWith(
+                liveLocations = eligibleLocations,
+                wilayaFilter = schedulerState.wilayaCode
+            )
         }
 }
 

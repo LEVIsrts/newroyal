@@ -79,7 +79,7 @@ fun BookingLocationScreen(
     onNavigateBack: () -> Unit,
     autoRefreshOnEnter: Boolean = true
 ) {
-    val eligibleLocations = uiState.eligibleLocations
+    val eligibleLocations = uiState.dropdownLocations
     val schedulerState = uiState.schedulerState
 
     var selectedKey by rememberSaveable {

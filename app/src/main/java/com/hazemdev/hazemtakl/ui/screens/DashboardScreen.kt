@@ -406,7 +406,7 @@ fun DashboardScreen(
                     if (uiState.schedulerState.hasValidBookingLocation) {
                         item(key = "selected_location_card") {
                             val s = uiState.schedulerState
-                            val activeLocation = uiState.eligibleLocations.firstOrNull {
+                            val activeLocation = uiState.dropdownLocations.firstOrNull {
                                 it.depotId == s.depotId && it.wilayaCode == s.wilayaCode
                             }
                             val isApprovedActive = activeLocation?.isApproved == true ||
@@ -532,10 +532,10 @@ fun DashboardScreen(
                                         )
                                     }
 
-                                    if (uiState.eligibleLocations.size > 1) {
+                                    if (uiState.dropdownLocations.size > 1) {
                                         Spacer(modifier = Modifier.height(12.dp))
                                         RoyalLocationDropdown(
-                                            locations = uiState.eligibleLocations,
+                                            locations = uiState.dropdownLocations,
                                             selectedDepotId = s.depotId,
                                             selectedWilayaCode = s.wilayaCode,
                                             onSelectLocation = onSelectLocation,
